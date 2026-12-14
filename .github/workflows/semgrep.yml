@@ -8,38 +8,46 @@ on:
   schedule:
     - cron: "17 3 * * 1"
 
-permissions:
-  contents: read
+permissions: {}
+
+concurrency:
+  group: semgrep-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   semgrep:
     name: Scan
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
-      contents: read
-      security-events: write
+      contents: read # check out the code
+      security-events: write # upload the SARIF results to code scanning
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: "3.15"
+          # semgrep supports Python up to 3.14 (on 3.15 its engine segfaults);
+          # renovate.json holds this below 3.15.
+          python-version: "3.14"
       - name: Install Semgrep CE
         # Hash-pinned for supply-chain integrity; Renovate (pip-compile
         # manager) keeps .github/requirements/semgrep.txt current.
         run: python -m pip install --require-hashes -r .github/requirements/semgrep.txt
       - name: Run Semgrep (SARIF)
-        # Findings should not fail the build; they surface in code scanning.
-        continue-on-error: true
+        # Findings do not fail the build (no --error); they surface in code
+        # scanning. A crash does fail it, rather than hiding behind an empty
+        # report.
         run: |
           semgrep scan \
+            --metrics=off \
             --config p/golang \
             --config p/security-audit \
             --config p/secrets \
             --sarif --output semgrep.sarif
       - name: Upload SARIF to code scanning
-        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
         with:
           sarif_file: semgrep.sarif
           category: semgrep

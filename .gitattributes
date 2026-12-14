@@ -1,8 +1,25 @@
+# Every text file is checked out with LF on every OS, whatever core.autocrlf
+# says: Go, gofmt, shellcheck, bash and PowerShell 5.1+ all read LF, and the
+# tree stays byte-identical across macOS, Linux, WSL and Windows.
 * text=auto eol=lf
 
 *.go text diff=golang
-go.mod text
-go.sum text
+*.txtar text
+*.sh text eol=lf
+*.ps1 text eol=lf
+justfile text eol=lf
+
+# cmd.exe only parses batch files reliably with CRLF.
+*.cmd text eol=crlf
+*.bat text eol=crlf
+
+# Collapse generated files in GitHub diffs.
+go.sum linguist-generated=true
+tools/*/go.sum linguist-generated=true
+
 *.png binary
 *.jpg binary
 *.gif binary
+*.ico binary
+*.zip binary
+*.gz binary

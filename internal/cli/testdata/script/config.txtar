@@ -1,0 +1,25 @@
+# The default config file is go-template/config.yaml in the user config dir.
+# XDG_CONFIG_HOME overrides the user config dir on every OS, which keeps this
+# script portable across Linux, macOS and Windows.
+env XDG_CONFIG_HOME=$WORK${/}cfg
+exec go-template version
+stdout 'go-template e2e'
+stderr 'configuration loaded'
+stderr 'config_file=.*config.yaml'
+
+# GO_TEMPLATE_* environment variables beat the config file.
+env GO_TEMPLATE_LOG_LEVEL=info
+exec go-template version
+! stderr 'configuration loaded'
+
+# Flags beat both.
+exec go-template --log-level debug version
+stderr 'configuration loaded'
+
+# An explicit --config file must exist.
+! exec go-template --config $WORK${/}missing.yaml version
+stderr 'read config'
+
+-- cfg/go-template/config.yaml --
+log:
+  level: debug

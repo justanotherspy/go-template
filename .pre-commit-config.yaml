@@ -1,45 +1,68 @@
-# Local pre-commit hooks that mirror the CI guardrails, so problems are caught
-# before they're pushed. Install them with `make hooks` (sets up both the
-# pre-commit and pre-push stages). See https://pre-commit.com.
+# Local hooks that mirror the CI guardrails, so problems are caught before
+# they are pushed. Install them with `just hooks` (pre-commit and pre-push
+# stages). See https://pre-commit.com and docs/dev-setup.md.
+#
+# Revs are frozen to commit SHAs (a tag can be moved; a SHA cannot). Renovate
+# keeps the frozen format when it bumps them.
 minimum_pre_commit_version: "3.5.0"
 default_install_hook_types: [pre-commit, pre-push]
 
 repos:
-  # Generic hygiene checks.
   - repo: https://github.com/pre-commit/pre-commit-hooks
-    rev: v6.0.0
+    rev: 3e8a8703264a2f4a69428a0aa4dcb512790b2c8c # frozen: v6.0.0
     hooks:
       - id: trailing-whitespace
       - id: end-of-file-fixer
+      - id: mixed-line-ending
+        args: [--fix=lf]
+        exclude: '\.(cmd|bat)$'
       - id: check-yaml
+      - id: check-json
+      - id: check-toml
       - id: check-merge-conflict
+      - id: check-case-conflict
+      - id: check-executables-have-shebangs
       - id: check-added-large-files
+      - id: detect-private-key
 
-  # Go checks reuse the Makefile so they run exactly what CI runs. They're fast
-  # enough for every commit; the full test suite runs on push instead.
+  # Secrets in staged changes never reach a commit. CI runs TruffleHog over the
+  # history and GitHub push protection is on as well; this is the earliest net.
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: 83d9cd684c87d95d656c1458ef04895a7f1cbd8e # frozen: v8.30.1
+    hooks:
+      - id: gitleaks
+
+  # Go checks go through the justfile so they run exactly what CI runs. They
+  # are fast enough for every commit; the test suite runs on push.
   - repo: local
     hooks:
-      - id: make-fmt
-        name: make fmt
-        entry: make fmt
+      - id: just-fmt
+        name: just fmt
+        entry: just fmt
         language: system
         types: [go]
         pass_filenames: false
-      - id: make-lint
-        name: make lint
-        entry: make lint
+      - id: just-lint
+        name: just lint
+        entry: just lint
         language: system
         types: [go]
         pass_filenames: false
-      - id: make-modernize-check
-        name: make modernize-check
-        entry: make modernize-check
+      - id: just-tidy-check
+        name: just tidy-check
+        entry: just tidy-check
+        language: system
+        files: '(^|/)go\.(mod|sum)$'
+        pass_filenames: false
+      - id: just-modernize-check
+        name: just modernize-check
+        entry: just modernize-check
         language: system
         types: [go]
         pass_filenames: false
-      - id: make-test
-        name: make test
-        entry: make test
+      - id: just-test
+        name: just test
+        entry: just test
         language: system
         types: [go]
         pass_filenames: false

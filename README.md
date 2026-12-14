@@ -2,221 +2,215 @@
 
 [![CI](https://github.com/justanotherspy/go-template/actions/workflows/ci.yml/badge.svg)](https://github.com/justanotherspy/go-template/actions/workflows/ci.yml)
 [![CodeQL](https://github.com/justanotherspy/go-template/actions/workflows/codeql.yml/badge.svg)](https://github.com/justanotherspy/go-template/actions/workflows/codeql.yml)
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/justanotherspy/go-template/badge)](https://scorecard.dev/viewer/?uri=github.com/justanotherspy/go-template)
 [![Release](https://img.shields.io/github/v/release/justanotherspy/go-template?sort=semver)](https://github.com/justanotherspy/go-template/releases)
 [![Go Reference](https://pkg.go.dev/badge/github.com/justanotherspy/go-template.svg)](https://pkg.go.dev/github.com/justanotherspy/go-template)
 
-A batteries-included Go command-line tool, with CI, linting, security scanning,
-and automated releases wired up from day one.
+A Go command-line tool with the dev station, quality gates, supply-chain
+security and signed releases wired up from the first commit. It builds and
+tests the same way on macOS, Linux, Windows and WSL, and is set up for working
+with Claude Code locally and in the cloud.
 
 <!-- TEMPLATE:START -->
 ## Using this template
 
-This repository is a template — generate a repository from it and everything
+This repository is a template: generate a repository from it and everything
 below is renamed to match.
 
-1. Click **Use this template** → **Create a new repository**.
-2. A one-shot GitHub Action (`template-cleanup.yml`) rewrites the module path,
-   command directory, binary name, config/env prefixes, and `CODEOWNERS` to
-   match your new repository, then opens a **pull request** with the result.
-3. Review and merge that pull request. Delete
-   `.github/workflows/template-cleanup.yml` while you are there — GitHub does
-   not allow an Actions token to touch files under `.github/workflows/`, so the
-   workflow cannot remove itself. Left in place it is harmless: it sees the
-   repository is already initialized and exits.
-4. Start building in `internal/cli/`.
+1. Click **Use this template**, then **Create a new repository**.
+2. A one-shot workflow (`template-cleanup.yml`) rewrites the module path, the
+   command directory, the binary name, the env prefix and `CODEOWNERS` to
+   match the new repository, then opens a **pull request** with the result.
+3. Review and merge it. Delete `.github/workflows/template-cleanup.yml` while
+   you are there: an Actions token may not touch files under
+   `.github/workflows/`, so the workflow cannot remove itself. Left in place it
+   is harmless; it sees the repository is initialized and exits.
+4. Run `scripts/repo-settings.sh` once as an admin. It applies the settings a
+   template cannot carry: rulesets, immutable releases, secret scanning and
+   push protection, private vulnerability reporting, a read-only default
+   Actions token, SHA-pinned actions, and the `release` environment.
+5. To publish a Homebrew cask, follow "One-time setup" in
+   [docs/releasing.md](docs/releasing.md).
+6. Start building in `internal/cli/`, and replace `internal/examples/`.
 
 > **For a fully automatic run**, give the workflow a `TEMPLATE_CLEANUP_TOKEN`
-> secret holding a PAT with `repo` + `workflow` scope — an organization secret
-> is inherited by new repositories, or you can add it to the repository and
-> re-run **Actions → Template Cleanup → Run workflow**. With it the workflow
-> deletes itself as part of the pull request, and CI runs on that pull request
-> (GitHub skips workflow runs for pull requests opened with `GITHUB_TOKEN`).
+> secret holding a PAT with `repo` and `workflow` scope before generating the
+> repository (an organization secret is inherited). With it the workflow
+> deletes itself in the pull request, and CI runs on that pull request.
 
-> If you cloned this repo manually instead of using the template button, you can
-> run the same substitutions yourself by replacing `justanotherspy/go-template`
-> (module path) and `go-template` (binary / command directory) throughout.
+> Cloned by hand instead? Replace `justanotherspy/go-template` (module path),
+> `go-template` (binary and command directory) and `GO_TEMPLATE` (env prefix)
+> throughout, and rename `cmd/go-template`.
 <!-- TEMPLATE:END -->
 
-## Features
+## What you get
 
-- **CLI** built on Cobra + Viper (config file + env var support).
-- **Makefile** covering deps, tools, lint, format, test, build, run, security,
-  and release tasks. `make help` lists everything.
-- **golangci-lint v2** with a curated linter + formatter set.
-- **`go fix` modernizers** (Go 1.26): `make modernize` rewrites code to current
-  idioms (`any`, `minmax`, `rangeint`, …); CI enforces it stays modernized.
-- **CI** (`ci.yml`): lint, a **`go fix` modernizer check**, test matrix
-  (Go 1.26.x), build, govulncheck, and a `go mod tidy` check. Each PR gets a
-  **sticky code-coverage comment** (and a job summary) generated from
-  `go tool cover` — no third-party service or account.
-- **Testing standards** (`internal/examples/`): native **fuzzing** (with a
-  nightly `fuzz.yml` workflow), deterministic concurrency tests via
-  **`testing/synctest`**, and **benchmarks/profiling** (`b.Loop`, pprof,
-  benchstat). See [`CLAUDE.md`](CLAUDE.md#testing-fuzzing--profiling).
-- **Security**: CodeQL (Go), Semgrep CE uploading SARIF to code scanning, and
-  govulncheck.
-- **Releases**: release-drafter + GoReleaser, driven by a `VERSION` file.
-  `checksums.txt` is cosign-signed (keyless) and each archive ships an SPDX SBOM.
-- **Distribution**: GoReleaser publishes a Homebrew cask to a shared tap, and
-  `install.sh` downloads a checksum-verified binary in one line.
-- **Renovate** (extending the shared `justanotherspy/renovate` preset) for Go
-  modules and the Go toolchain, GitHub Actions, Docker base-image digests, the
-  hash-pinned Python CI tools, the Makefile tool pins, and pre-commit hooks.
-  Non-major updates are grouped and automerged; majors get their own PR.
-- All GitHub Actions **pinned to commit SHAs**.
-- **Community health files**: `SECURITY.md`, `CONTRIBUTING.md`, and issue forms.
-- `gopls` LSP, `CLAUDE.md`, and a curated [`.mcp.json`](#mcp-servers-claude-code)
-  preconfigured for Claude Code, plus a project-scoped `go-lsp` plugin
-  ([`.claude/skills/go-lsp/.lsp.json`](.claude/skills/go-lsp/.lsp.json)) that gives
-  Claude Code real-time Go code intelligence (diagnostics, go-to-definition,
-  references, hover) through gopls.
+**One dev station, every OS.** `just` is the single task runner: its recipes
+run in bash on macOS, Linux and WSL and in Windows PowerShell on Windows, so no
+Make, Git Bash or WSL is needed on Windows. `scripts/setup.sh` and
+`scripts/setup.ps1` install what is missing, and a dev container covers
+Codespaces. CI runs the same recipes on all three OSes. See
+[docs/dev-setup.md](docs/dev-setup.md).
 
-## Requirements
+**Pinned everything.** go.mod's `toolchain` line picks the Go release, and
+every dev tool (golangci-lint, govulncheck, goreleaser, actionlint, gotestsum,
+gopls) is pinned in its own module under `tools/` and run with `go tool`.
+Actions are pinned to commit SHAs, images to digests, Python CI tools to
+hashes. Renovate keeps all of it current.
 
-- Go 1.26 or newer (`GOTOOLCHAIN=auto` will fetch the right toolchain).
-- `make`.
+**Quality gates.** golangci-lint v2 with a strict linter set, `go fix`
+modernizers, `go mod tidy` checks, tests with the race detector and coverage
+(a sticky coverage comment on every PR), script tests (`testscript`),
+fuzzing (nightly), `testing/synctest` concurrency tests and benchmarks.
+actionlint, zizmor, shellcheck and PSScriptAnalyzer check the workflows and
+scripts.
+
+**Security.** CodeQL, Semgrep, govulncheck, dependency review on PRs,
+TruffleHog, OpenSSF Scorecard, least-privilege workflow tokens, gitleaks and
+private-key checks in pre-commit, rulesets requiring signed commits and a green
+CI, and a code-scanning merge gate.
+
+**Releases you can verify.** A signed tag drives an immutable release:
+reproducible GoReleaser builds for Linux, macOS and Windows (amd64 and arm64),
+SPDX SBOMs, a keyless cosign signature, SLSA build provenance, a signed and
+attested multi-arch container image, and a Homebrew cask pushed with a
+short-lived token after a maintainer approves.
+
+**Claude Code, locally and in the cloud.** `CLAUDE.md`, path-scoped rules in
+`.claude/rules/`, project settings that deny reads of secrets and destructive
+git, gopls code intelligence through a project plugin, the
+[shuck](https://github.com/justanotherspy/shuck) CI monitor, curated MCP
+servers, and a session hook that readies a fresh cloud session.
 
 ## Quick start
 
 ```sh
-make tools     # install dev tooling (golangci-lint, goreleaser, gopls, …)
-make ci        # deps + lint + modernize-check + test + build
-make run ARGS="version"
+scripts/setup.sh        # macOS, Linux, WSL (Windows: scripts/setup.ps1)
+just                    # list the recipes
+just check              # tidy check, lint, tests: the gate before you push
+just run version
 ```
 
 ## Usage
 
 ```sh
 go-template            # prints help
-go-template version    # prints version / build info
+go-template version    # prints version and build info
 go-template --help
 ```
 
-Configuration is read (in order of precedence) from flags, environment
-variables prefixed with `GO_TEMPLATE_`, and an optional config file
-(`--config`, default `$HOME/.go-template.yaml`).
+Configuration comes from, highest precedence first: flags, `GO_TEMPLATE_*`
+environment variables (`log.level` is `GO_TEMPLATE_LOG_LEVEL`), a config file,
+and defaults. The config file is `--config <file>`, or
+`go-template/config.yaml` in the user config directory when it exists
+(`~/.config/go-template/config.yaml` on Linux). See
+[config.example.yaml](config.example.yaml).
 
 ## Install
 
-Once your project has a published release, users can install it any of these
-ways. (Repos created from the template inherit this wiring — the binary, cask,
-and tap references are rewritten to match the new repo.)
-
-### Homebrew (macOS and Linux)
+### Homebrew (macOS)
 
 ```sh
 brew install --cask justanotherspy/tap/go-template
 ```
 
-Or tap once, then install by short name:
+### Install script (macOS, Linux, WSL)
 
-```sh
-brew tap justanotherspy/tap
-brew install --cask go-template
-```
-
-The cask is regenerated and pushed to
-[`justanotherspy/homebrew-tap`](https://github.com/justanotherspy/homebrew-tap)
-on every release (see [Releasing](#releasing)). Publishing requires a
-`HOMEBREW_TAP_GITHUB_TOKEN` repo secret; without it the cask push is skipped and
-the rest of the release still succeeds.
-
-### Install script
-
-Download a checksum-verified prebuilt binary (no Go toolchain needed):
+Downloads the release archive for your platform, checks it against
+`checksums.txt`, and checks that file's signature when cosign is installed:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/justanotherspy/go-template/main/install.sh | bash
 ```
 
-Pin a version or target directory with environment variables (the prefix is the
-binary name upper-cased):
+Pin a version or directory with `GO_TEMPLATE_VERSION=v0.1.0` and
+`GO_TEMPLATE_INSTALL_DIR=...`; `GO_TEMPLATE_REQUIRE_SIGNATURE=1` makes the
+signature check mandatory.
 
-```sh
-curl -fsSL https://raw.githubusercontent.com/justanotherspy/go-template/main/install.sh \
-  | GO_TEMPLATE_VERSION=v0.1.0 GO_TEMPLATE_INSTALL_DIR=/usr/local/bin bash
-```
-
-### From source
+### Go, container, or archive
 
 ```sh
 go install github.com/justanotherspy/go-template/cmd/go-template@latest
+docker run --rm ghcr.io/justanotherspy/go-template:latest version
 ```
 
-Prebuilt binaries are also on the
-[releases](https://github.com/justanotherspy/go-template/releases) page. Verify
-`checksums.txt` against its cosign bundle before trusting a download:
-
-```sh
-cosign verify-blob --bundle checksums.txt.sigstore.json \
-  --certificate-identity-regexp '^https://github.com/justanotherspy/go-template' \
-  --certificate-oidc-issuer 'https://token.actions.githubusercontent.com' \
-  checksums.txt
-```
+Archives for every platform are on the
+[releases](https://github.com/justanotherspy/go-template/releases) page.
+[docs/releasing.md](docs/releasing.md#verifying-a-release) shows how to verify
+an archive's provenance and signature, and the image's.
 
 ## Development
 
-| Command         | Purpose                          |
-| --------------- | -------------------------------- |
-| `make lint`     | Run golangci-lint                |
-| `make fmt`      | Format code                      |
-| `make modernize`| Apply `go fix` modernizers       |
-| `make test`     | Run tests with race + coverage   |
-| `make cover-report` / `make cover-total` | Markdown coverage report / total % |
-| `make fuzz FUZZ=Fuzz…` | Actively fuzz one target  |
-| `make fuzz-all` | Briefly fuzz every target        |
-| `make bench`    | Run benchmarks                   |
-| `make bench-save` / `make benchstat-cmp` | Sample benchmarks → compare with benchstat |
-| `make profile`  | CPU+mem profile a benchmark      |
-| `make pprof-cpu` / `make pprof-mem` | Open a profile in the pprof web UI |
-| `make build`    | Build the binary into `./bin`    |
-| `make vuln`     | Vulnerability scan (govulncheck) |
-| `make snapshot` | Local GoReleaser snapshot build  |
+`just --list` shows every recipe, grouped. The ones you will use most:
 
-See [`CLAUDE.md`](CLAUDE.md) for the full layout and conventions.
+| Recipe | What it does |
+| --- | --- |
+| `just setup` / `just doctor` | Install the prerequisites / report what is missing |
+| `just check` | Tidy check, lint and tests: run before you push |
+| `just ci` | Everything the main CI jobs run |
+| `just fmt` / `just lint` | Format / lint with golangci-lint |
+| `just test` | Tests with coverage (and the race detector when cgo is available) |
+| `just cover` | Per-function coverage from the last test run |
+| `just fuzz <target> <pkg>` | Fuzz one target |
+| `just bench` / `just profile` | Benchmarks / CPU and memory profiles |
+| `just build` / `just run <args>` | Build into `./bin` / run the CLI |
+| `just audit` | govulncheck, actionlint and zizmor |
+| `just snapshot` | A full local GoReleaser build, unsigned |
+| `just hooks` | Install the pre-commit hooks |
 
-## MCP servers (Claude Code)
+[CONTRIBUTING.md](CONTRIBUTING.md) covers the workflow and
+[CLAUDE.md](CLAUDE.md) the layout and conventions.
 
-[`.mcp.json`](.mcp.json) registers a curated set of [Model Context
-Protocol](https://modelcontextprotocol.io) servers for Claude Code. They load
-automatically when you open the repo in Claude Code (run `/mcp` to authenticate
-or check status). Secrets are never committed — each server reads its token from
-an environment variable, so export the ones you use and skip the rest (a server
-with a missing token simply won't connect; the others still work).
+## Claude Code
 
-| Server | Type | What it's for | Setup |
-| ------ | ---- | ------------- | ----- |
-| `github` | remote | Issues, PRs, CI status, code search on GitHub | Export `GITHUB_MCP_TOKEN` (a [fine-grained PAT](https://github.com/settings/personal-access-tokens)), or run `/mcp` to authenticate via OAuth |
-| `linear` | remote | Find/create/update Linear issues & projects | Export `LINEAR_API_KEY` (Linear → Settings → Security & access). Drop the `Authorization` header to use `/mcp` OAuth instead |
-| `context7` | remote | Up-to-date, version-specific library docs | Export `CONTEXT7_API_KEY` from [context7.com/dashboard](https://context7.com/dashboard) |
-| `sprite` | remote | [sprites.dev](https://sprites.dev) agent sandboxes | Export `SPRITES_API_TOKEN` from the Sprites dashboard (or `sprite login`) |
-| `semgrep` | local | Scan code for security vulnerabilities | Needs [`uv`](https://docs.astral.sh/uv/) (`uvx`); optional `SEMGREP_APP_TOKEN` for platform features |
-| `fly` | local | Provision & manage Fly.io apps | Install [`flyctl`](https://fly.io/docs/flyctl/) and `fly auth login`; optional `FLY_ACCESS_TOKEN` |
+- **`CLAUDE.md`** and **`.claude/rules/`**: the conventions, with extra rules
+  that load only when Claude touches Go code, workflows or scripts.
+- **`.claude/settings.json`**: allows the everyday commands (`just`, `go`,
+  read-only git), asks before `git push`, and denies reading `.env` files,
+  keys and credential directories, force pushes, `--no-verify` commits and
+  hard resets.
+- **`.claude/hooks/session-start.sh`**: in Claude Code on the web, installs
+  just and gopls and builds the pinned tools, so a fresh session can run
+  `just check` at once. It does nothing on your own machine.
+- **`.claude/skills/go-lsp/`**: a project plugin that wires the pinned gopls
+  into Claude Code for diagnostics after every edit, definitions and
+  references. Install gopls with `just lsp`.
+- **Plugins**: the [shuck](https://github.com/justanotherspy/shuck) plugin from
+  the [justanotherspy/claude-plugins](https://github.com/justanotherspy/claude-plugins)
+  marketplace watches this branch's pull request and reports CI failures with
+  the failing step's logs, review comments and stale action pins as they
+  happen. It needs the `shuck` binary on PATH.
 
-Remove any server you don't want by deleting its entry from `.mcp.json`.
+### MCP servers
 
-## Claude plugins
+[`.mcp.json`](.mcp.json) registers a curated set of
+[MCP](https://modelcontextprotocol.io) servers; Claude Code asks before it
+uses project servers, and `/mcp` shows their status. No secret is committed:
+each server reads its token from an environment variable, and a server whose
+token is missing simply does not connect.
 
-[`.claude/settings.json`](.claude/settings.json) enables the
-[`shuck`](https://github.com/justanotherspy/shuck) plugin from the central
-[`justanotherspy/claude-plugins`](https://github.com/justanotherspy/claude-plugins)
-marketplace, so it loads automatically when you open the repo in Claude Code.
-`shuck` extracts the exact failing CI step logs for a PR (plus PR reviews and
-security alerts) via a `/shuck` skill and a local MCP server; it needs the
-[`shuck`](https://github.com/justanotherspy/shuck) binary on your `PATH`.
+| Server | What it is for | Setup |
+| --- | --- | --- |
+| `github` | Issues, PRs, CI and code search on GitHub | Export `GITHUB_MCP_TOKEN`, a [fine-grained PAT](https://github.com/settings/personal-access-tokens) scoped to the repositories you need |
+| `linear` | Linear issues and projects | Export `LINEAR_API_KEY`, or drop the header and use `/mcp` sign-in |
+| `context7` | Current, version-specific library docs | Export `CONTEXT7_API_KEY` from [context7.com](https://context7.com/dashboard) |
+| `sprite` | [sprites.dev](https://sprites.dev) sandboxes | Export `SPRITES_TOKEN` |
+| `semgrep` | Security scanning from the conversation | Install semgrep (`uv tool install semgrep`); `SEMGREP_APP_TOKEN` is optional |
+| `fly` | Fly.io apps | Install [flyctl](https://fly.io/docs/flyctl/) and `fly auth login`; `FLY_API_TOKEN` is optional |
+
+Delete the entries you do not use.
 
 ## Releasing
 
-1. Bump [`VERSION`](VERSION) on `main`.
-2. release-drafter maintains a draft release tagged `v<VERSION>`.
-3. Publish the draft **as a pre-release** — this triggers tests, lint, and a
-   GoReleaser build that attaches binaries, signs `checksums.txt` with cosign,
-   generates per-archive SBOMs, and (if `HOMEBREW_TAP_GITHUB_TOKEN` is set)
-   pushes the Homebrew cask, then auto-promotes the release to "latest".
+Bump `VERSION` in a PR, merge it, then `just tag` and push the tag. The
+release workflow verifies the signed tag, builds and signs everything into a
+draft, publishes it, and pushes the container image and the cask. Details,
+one-time setup and verification: [docs/releasing.md](docs/releasing.md).
 
-To enable cask publishing, add a `HOMEBREW_TAP_GITHUB_TOKEN` repository secret —
-a PAT with `contents:write` on the tap repo. The push is skipped when the secret
-is absent, so releases never fail just because cask publishing isn't configured.
+## Security
+
+See [SECURITY.md](SECURITY.md) to report a vulnerability privately and for the
+hardening in place.
 
 ## License
 

@@ -17,7 +17,7 @@ coverage.*
 *.coverprofile
 profile.cov
 
-# Benchmark + profiling artifacts (make bench-save / make profile)
+# Benchmark + profiling artifacts (just bench-save / just profile)
 *.prof
 /profiles/
 bench-*.txt
@@ -29,12 +29,19 @@ bench-*.txt
 go.work
 go.work.sum
 
-# env file
+# Local secrets: never commit them (gitleaks and push protection back this up)
 .env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
 
-# Build artifacts
+# Build artifacts (just build, just snapshot, just docs)
 /bin/
 /dist/
+/completions/
+/man/
 
 # Coverage output
 coverage.out

@@ -1,4 +1,5 @@
 {
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
   "extraKnownMarketplaces": {
     "justanotherspy": {
       "source": { "source": "github", "repo": "justanotherspy/claude-plugins" }
@@ -9,26 +10,54 @@
   },
   "permissions": {
     "allow": [
-      "Bash(go:*)",
-      "Bash(make:*)",
-      "Bash(golangci-lint:*)",
-      "Bash(goreleaser:*)",
-      "Bash(gopls:*)",
-      "Bash(gofmt:*)",
-      "Bash(git status)",
-      "Bash(git diff:*)",
-      "Bash(git log:*)",
-      "mcp__shuck__check_compliance",
-      "mcp__shuck__inspect_action",
-      "mcp__shuck__inspect_images",
-      "mcp__shuck__inspect_logs",
-      "mcp__shuck__inspect_reviews",
-      "mcp__shuck__inspect_security"
+      "Bash(just *)",
+      "Bash(go *)",
+      "Bash(gofmt *)",
+      "Bash(shellcheck *)",
+      "Bash(shuck *)",
+      "Bash(./scripts/setup.sh *)",
+      "Bash(git status *)",
+      "Bash(git diff *)",
+      "Bash(git log *)",
+      "Bash(git show *)",
+      "PowerShell(just *)",
+      "PowerShell(go *)",
+      "PowerShell(git status *)",
+      "PowerShell(git diff *)",
+      "PowerShell(git log *)"
+    ],
+    "ask": [
+      "Bash(git push *)",
+      "PowerShell(git push *)"
+    ],
+    "deny": [
+      "Read(./.env)",
+      "Read(./.env.*)",
+      "Read(**/*.pem)",
+      "Read(**/*.key)",
+      "Read(**/*.p12)",
+      "Read(**/id_rsa*)",
+      "Read(**/id_ed25519*)",
+      "Read(~/.ssh/**)",
+      "Read(~/.aws/**)",
+      "Read(~/.config/gh/**)",
+      "Read(~/.netrc)",
+      "Bash(git push --force *)",
+      "Bash(git push -f *)",
+      "Bash(git push --mirror *)",
+      "Bash(git commit --no-verify *)",
+      "Bash(git commit -n *)",
+      "Bash(git commit --no-gpg-sign *)",
+      "Bash(git reset --hard *)",
+      "Bash(git clean -fdx *)",
+      "PowerShell(git push --force *)",
+      "PowerShell(git push -f *)",
+      "PowerShell(git commit --no-verify *)",
+      "PowerShell(git reset --hard *)"
     ]
   },
   "env": {
-    "GOTOOLCHAIN": "auto",
-    "GOFLAGS": "-mod=mod"
+    "GOTOOLCHAIN": "auto"
   },
   "hooks": {
     "SessionStart": [
@@ -36,7 +65,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "command -v gopls >/dev/null 2>&1 || go install golang.org/x/tools/gopls@latest; go mod download >/dev/null 2>&1 || true"
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/session-start.sh",
+            "timeout": 300
           }
         ]
       }

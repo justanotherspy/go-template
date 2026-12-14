@@ -1,118 +1,206 @@
 name: Release
 
-# Triggered when a drafted release is published as a pre-release. The pipeline
-# validates, builds binaries with GoReleaser, then promotes the release to
-# "latest" (clearing the pre-release flag) once everything succeeds.
+# A release is a signed, annotated vX.Y.Z tag on main whose version matches the
+# VERSION file (`just tag` creates one). The repository uses immutable
+# releases: once published, a release's tag and assets are frozen, so every
+# asset goes into a draft first and the draft is published last.
+#
+#   verify   the tag is GitHub-verified (signed), matches VERSION, sits on main
+#   build    tests + govulncheck, then GoReleaser uploads archives, checksums,
+#            SBOMs and the cosign signature into the draft; SLSA provenance
+#   publish  checks the draft holds everything, then publishes it
+#   docker   pushes the signed, attested image with the release's semver tags
+#   cask     after a maintainer approves the `release` environment, pushes the
+#            rendered Homebrew cask to the tap (set vars.HOMEBREW_TAP to opt in)
+#
+# The template repository itself never releases; repositories generated from
+# it do.
 on:
-  release:
-    types: [prereleased]
+  push:
+    tags: ["v*"]
 
-permissions:
-  contents: read
+permissions: {}
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
-  validate:
-    name: Validate
+  verify:
+    name: Verify tag
+    if: github.repository != 'justanotherspy/go-template'
     runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
-          cache: false
-      - uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
-        with:
-          version: v2.15.0
-      - run: make test
-
-  goreleaser:
-    name: GoReleaser
-    needs: validate
-    runs-on: ubuntu-latest
+    timeout-minutes: 5
     permissions:
-      contents: write
-      # Keyless cosign signing of checksums.txt uses the workflow OIDC token.
-      id-token: write
-      # SLSA build-provenance attestation for the released artifacts.
-      attestations: write
+      contents: read
+    outputs:
+      prerelease: ${{ steps.check.outputs.prerelease }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Check the tag
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          version=$(tr -d '[:space:]' < VERSION)
+          if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::VERSION ($version) is not a semantic version"; exit 1
+          fi
+          if [ "$TAG" != "v$version" ]; then
+            echo "::error::tag $TAG does not match VERSION ($version)"; exit 1
+          fi
+          # fetch-depth: 0 already fetched every branch, origin/main included.
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::$TAG does not point at a commit on main"; exit 1
+          fi
+          # An annotated tag whose signature GitHub verified (`git tag -s`).
+          ref=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG")
+          if [ "$(jq -r .object.type <<<"$ref")" != tag ]; then
+            echo "::error::$TAG is a lightweight tag; create a signed, annotated tag with: just tag"; exit 1
+          fi
+          verified=$(gh api "repos/$GITHUB_REPOSITORY/git/tags/$(jq -r .object.sha <<<"$ref")" --jq .verification.verified)
+          if [ "$verified" != true ]; then
+            echo "::error::GitHub could not verify the signature on $TAG"; exit 1
+          fi
+          if [[ "$version" == *-* ]]; then echo "prerelease=true" >> "$GITHUB_OUTPUT"; else echo "prerelease=false" >> "$GITHUB_OUTPUT"; fi
+
+  build:
+    name: Build and upload
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write # upload assets into the draft release
+      id-token: write # keyless cosign signature + attestation certificates
+      attestations: write # store the SLSA provenance attestation
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      # No module or build cache in the release job: nothing a pull request
+      # wrote into a cache can reach a release.
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
           cache: false
-      # cosign signs checksums.txt; syft generates the per-archive SBOMs.
+      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
+        with:
+          tool: just@1.59.0
+      - name: Test and scan the tagged commit
+        run: just test vuln
       - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
       - uses: anchore/sbom-action/download-syft@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
-
-      # The default GITHUB_TOKEN only reaches this repo, so pushing the cask to
-      # a Homebrew tap needs a second credential. Rather than a long-lived PAT,
-      # federate this job's OIDC token for a token scoped to the tap alone,
-      # valid for the length of the run.
-      #
-      # continue-on-error preserves this template's contract: a repo generated
-      # from it that has not set up a tap grant yet gets an empty token, and
-      # GoReleaser skips the cask push — exactly what an unset PAT used to do.
-      # A repo that does publish a cask should drop continue-on-error so a
-      # broken grant fails the release loudly instead of silently shipping
-      # without a cask.
-      #
-      # To wire this up, add .github/chainguard/<identity>.sts.yaml to the tap
-      # repo granting `contents: write` to this repo's release subject, and
-      # point scope/identity below at it. This job declares no `environment:`,
-      # so its OIDC subject carries the ref — the release tag.
-      - uses: octo-sts/action@f603d3be9d8dd9871a265776e625a27b00effe05 # v1.1.1
-        id: tap-sts
-        continue-on-error: true
-        with:
-          scope: justanotherspy/homebrew-tap
-          identity: go-template
-
-      - name: Run GoReleaser
-        uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
-        with:
-          distribution: goreleaser
-          version: "v2.20.3"
-          args: release --clean
+      - name: GoReleaser (pinned in tools/goreleaser)
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          # Name kept: .goreleaser.yaml templates the cask push token as
-          # {{ .Env.HOMEBREW_TAP_GITHUB_TOKEN }}. Only the source changed — it
-          # is now minted per run by octo-sts above, not a stored PAT. Empty
-          # when the exchange was skipped, and GoReleaser skips the cask push.
-          HOMEBREW_TAP_GITHUB_TOKEN: ${{ steps.tap-sts.outputs.token }}
-      # Generate SLSA build provenance covering every released artifact (one
-      # attestation keyed off checksums.txt). Verify with:
-      #   gh attestation verify <archive> --repo <owner>/<repo>
+          GITHUB_TOKEN: ${{ github.token }}
+        run: go tool -modfile tools/goreleaser/go.mod goreleaser release --clean
+      # SLSA build provenance for every archive, keyed off checksums.txt.
+      # Verify a download with: gh attestation verify <archive> --repo <owner>/<repo>
       - name: Attest build provenance
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-checksums: dist/checksums.txt
+      - name: Keep the rendered Homebrew cask
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cask
+          path: dist/homebrew/Casks/*.rb
+          if-no-files-found: error
+          retention-days: 7
 
-  promote:
-    name: Promote to latest
-    needs: goreleaser
+  publish:
+    name: Publish release
+    needs: [verify, build]
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     permissions:
-      contents: write
+      contents: write # publish the draft
     steps:
-      - name: Clear pre-release flag and mark latest
+      - name: Publish the draft once every asset is attached
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          TAG: ${{ github.ref_name }}
+          PRERELEASE: ${{ needs.verify.outputs.prerelease }}
         with:
           script: |
-            const release = context.payload.release;
+            const { owner, repo } = context.repo;
+            const tag = process.env.TAG;
+            const releases = await github.paginate(github.rest.repos.listReleases, { owner, repo, per_page: 100 });
+            const drafts = releases.filter((r) => r.draft && r.tag_name === tag);
+            if (drafts.length !== 1) {
+              core.setFailed(`expected exactly one draft release for ${tag}, found ${drafts.length}`);
+              return;
+            }
+            const draft = drafts[0];
+            const names = new Set(draft.assets.map((a) => a.name));
+            for (const required of ['checksums.txt', 'checksums.txt.sigstore.json']) {
+              if (!names.has(required)) {
+                core.setFailed(`the draft for ${tag} is missing ${required}`);
+                return;
+              }
+            }
+            const prerelease = process.env.PRERELEASE === 'true';
             await github.rest.repos.updateRelease({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              release_id: release.id,
+              owner, repo, release_id: draft.id,
               draft: false,
-              prerelease: false,
-              make_latest: 'true',
+              prerelease,
+              make_latest: prerelease ? 'false' : 'true',
             });
-            core.info(`Promoted ${release.tag_name} to latest`);
+            core.info(`published ${tag} with ${draft.assets.length} assets`);
+
+  docker:
+    name: Container image
+    needs: publish
+    permissions:
+      contents: read # check out the tagged commit
+      packages: write # push the image to GHCR
+      id-token: write # keyless cosign signature + attestation certificate
+      attestations: write # store the image's provenance attestation
+    # The self-repository form ($/.github/...) is the better pin, but actionlint
+    # (v1.7.12) rejects it; switch once actionlint supports it.
+    uses: ./.github/workflows/docker.yml # zizmor: ignore[self-repository]
+
+  cask:
+    name: Homebrew cask
+    needs: [verify, publish]
+    if: vars.HOMEBREW_TAP != '' && needs.verify.outputs.prerelease == 'false'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # The environment's required reviewer is the last human check before the
+    # cask reaches everyone who installs from the tap, and the octo-sts trust
+    # policy in the tap names this environment (see docs/releasing.md).
+    environment: release
+    permissions:
+      id-token: write # exchanged with octo-sts for a token scoped to the tap
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: cask
+          path: cask
+      - name: Get a short-lived token for the tap
+        id: sts
+        uses: octo-sts/action@f603d3be9d8dd9871a265776e625a27b00effe05 # v1.1.1
+        with:
+          scope: ${{ vars.HOMEBREW_TAP }}
+          identity: ${{ github.event.repository.name }}
+      - name: Push the cask
+        env:
+          GH_TOKEN: ${{ steps.sts.outputs.token }}
+          TAP: ${{ vars.HOMEBREW_TAP }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          file=$(find cask -name '*.rb' | head -n 1)
+          path="Casks/$(basename "$file")"
+          sha=$(gh api "repos/$TAP/contents/$path" --jq .sha 2>/dev/null) || sha=""
+          args=(-X PUT "repos/$TAP/contents/$path"
+            -f message="chore(cask): $(basename "$file" .rb) $TAG"
+            -f content="$(base64 -w0 < "$file")")
+          if [ -n "$sha" ]; then args+=(-f sha="$sha"); fi
+          gh api "${args[@]}" --jq .commit.html_url

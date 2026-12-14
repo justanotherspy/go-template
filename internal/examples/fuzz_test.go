@@ -15,12 +15,12 @@ var keyShape = regexp.MustCompile(`^([A-Z0-9]+(_[A-Z0-9]+)*)?$`)
 //   - NormalizeKey is idempotent: normalizing an already-normalized key is a
 //     no-op.
 //
-// The f.Add calls form the seed corpus. `go test` (and therefore `make test`)
+// The f.Add calls form the seed corpus. `go test` (and therefore `just test`)
 // runs the seeds as a normal unit test, so the invariants are checked in CI on
-// every change; `make fuzz FUZZ=FuzzNormalizeKey` mutates from the seeds to
-// hunt for new failing inputs, and the nightly fuzz workflow does the same on a
-// schedule. Any crasher is written to testdata/fuzz/ — commit it as a
-// regression seed.
+// every change; `just fuzz FuzzNormalizeKey ./internal/examples` mutates from
+// the seeds to hunt for new failing inputs, and the nightly fuzz workflow does
+// the same on a schedule. Any crasher is written to testdata/fuzz/ — commit it
+// as a regression seed.
 func FuzzNormalizeKey(f *testing.F) {
 	for _, s := range []string{"", "Max Retry Count", "--flag.name--", "  ", "ünïcödé 123", "ALREADY_OK"} {
 		f.Add(s)

@@ -3,30 +3,27 @@ name: Docker
 # Build a multi-arch image and publish it to GHCR.
 #   - pull_request: build only (validates the Dockerfile; nothing is pushed).
 #   - push to main: build + push :edge and :sha-<short>.
-#   - release prereleased: build + push the semver tags and :latest.
+#   - workflow_call from release.yml, once a verified release is published:
+#     build + push the semver tags and :latest.
 # Pushed images are cosign-signed (keyless) and get an SLSA build-provenance
 # attestation.
 on:
   push:
     branches: [main]
   pull_request:
-  release:
-    types: [prereleased]
+  workflow_call:
 
-permissions:
-  contents: read
+permissions: {}
 
 concurrency:
   group: docker-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
-
-env:
-  IMAGE: ghcr.io/${{ github.repository }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   docker:
     name: Build & publish
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     permissions:
       contents: read
       packages: write # push to GHCR
@@ -49,15 +46,19 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Compute build date
-        id: date
-        run: echo "date=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
+      # Registry references must be lower case, and an owner or repository
+      # name may not be (cosign refuses ghcr.io/JaneDoe/...).
+      - name: Image name and build date
+        id: vars
+        run: |
+          echo "image=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+          echo "date=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
 
       - name: Derive image tags & labels
         id: meta
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
-          images: ${{ env.IMAGE }}
+          images: ${{ steps.vars.outputs.image }}
           tags: |
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
@@ -79,11 +80,14 @@ jobs:
           build-args: |
             VERSION=${{ steps.meta.outputs.version }}
             COMMIT=${{ github.sha }}
-            DATE=${{ steps.date.outputs.date }}
+            DATE=${{ steps.vars.outputs.date }}
           provenance: ${{ github.event_name != 'pull_request' }}
           sbom: ${{ github.event_name != 'pull_request' }}
-          cache-from: type=gha
-          cache-to: ${{ github.event_name != 'pull_request' && 'type=gha,mode=max' || '' }}
+          # Only pull request builds, which push nothing, use the build cache:
+          # an image that is pushed and signed is always built from scratch,
+          # so nothing cached by another job can reach it.
+          cache-from: ${{ github.event_name == 'pull_request' && 'type=gha' || '' }}
+          cache-to: ${{ github.event_name == 'pull_request' && 'type=gha,mode=max' || '' }}
 
       - name: Install cosign
         if: github.event_name != 'pull_request'
@@ -92,6 +96,7 @@ jobs:
       - name: Sign the published image (keyless)
         if: github.event_name != 'pull_request'
         env:
+          IMAGE: ${{ steps.vars.outputs.image }}
           DIGEST: ${{ steps.build.outputs.digest }}
         run: cosign sign --yes "${IMAGE}@${DIGEST}"
 
@@ -99,6 +104,8 @@ jobs:
         if: github.event_name != 'pull_request'
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
-          subject-name: ${{ env.IMAGE }}
+          subject-name: ${{ steps.vars.outputs.image }}
           subject-digest: ${{ steps.build.outputs.digest }}
           push-to-registry: true
+          # Storage records are an organization feature; this works anywhere.
+          create-storage-record: false

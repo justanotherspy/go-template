@@ -21,7 +21,7 @@ FROM --platform=$BUILDPLATFORM cgr.dev/chainguard/go:latest@sha256:21829afc02381
 # stage is discarded and never shipped.
 USER root
 
-# Build metadata, injected via --build-arg (mirrors the Makefile and GoReleaser).
+# Build metadata, injected via --build-arg (mirrors the justfile and GoReleaser).
 ARG VERSION=dev
 ARG COMMIT=none
 ARG DATE=unknown
