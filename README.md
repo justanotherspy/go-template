@@ -65,10 +65,10 @@ fuzzing (nightly), `testing/synctest` concurrency tests and benchmarks.
 actionlint, zizmor, shellcheck and PSScriptAnalyzer check the workflows and
 scripts.
 
-**Security.** CodeQL, Semgrep, govulncheck, dependency review on PRs,
-TruffleHog, OpenSSF Scorecard, least-privilege workflow tokens, gitleaks and
-private-key checks in pre-commit, rulesets requiring signed commits and a green
-CI, and a code-scanning merge gate.
+**Security.** CodeQL, Semgrep, govulncheck over the code and the dev tools,
+dependency review on PRs, TruffleHog, OpenSSF Scorecard, least-privilege
+workflow tokens, gitleaks and private-key checks in pre-commit, rulesets
+requiring signed commits and a green CI, and a code-scanning merge gate.
 
 **Releases you can verify.** A signed tag drives an immutable release:
 reproducible GoReleaser builds for Linux, macOS and Windows (amd64 and arm64),
@@ -154,7 +154,7 @@ an archive's provenance and signature, and the image's.
 | `just fuzz <target> <pkg>` | Fuzz one target |
 | `just bench` / `just profile` | Benchmarks / CPU and memory profiles |
 | `just build` / `just run <args>` | Build into `./bin` / run the CLI |
-| `just audit` | govulncheck, actionlint and zizmor |
+| `just audit` | govulncheck (the code and every dev tool), actionlint and zizmor |
 | `just snapshot` | A full local GoReleaser build, unsigned |
 | `just hooks` | Install the pre-commit hooks |
 

@@ -57,7 +57,7 @@ VERSION               the next release's version
 | --- | --- |
 | `just setup` / `just doctor` | Install prerequisites / report what is missing |
 | `just check` | tidy-check + lint + test: the gate before every push |
-| `just ci` | tidy-check, lint, modernize-check, test, build, vuln |
+| `just ci` | tidy-check, lint, modernize-check, test, build, vuln, vuln-tools |
 | `just fmt` / `just lint` / `just lint-fix` | golangci-lint fmt / run / run --fix |
 | `just modernize` / `just modernize-check` | `go fix` modernizers: apply / fail on a diff |
 | `just tidy` / `just tidy-check` | `go mod tidy` over the module and every tools/ module |
@@ -65,7 +65,7 @@ VERSION               the next release's version
 | `just fuzz <Target> <pkg> [time]` / `just fuzz-all` | Fuzz one / all targets |
 | `just bench` / `just profile` / `just benchstat` | Benchmarks and profiles |
 | `just build` / `just run <args>` / `just docs` | Build / run / completions and man pages |
-| `just vuln` / `just audit` | govulncheck / + actionlint + zizmor |
+| `just vuln` / `just vuln-tools` / `just audit` | govulncheck: the code / the tools/ binaries / both + actionlint + zizmor |
 | `just actionlint` / `just lint-shell` / `just lint-powershell` | Workflow and script linters |
 | `just release-check` / `just snapshot` / `just tag` | GoReleaser check / local build / signed tag |
 

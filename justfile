@@ -298,6 +298,25 @@ docker-run tag="dev" *args:
 vuln:
     {{ govulncheck }} ./...
 
+# The dev tools run on dev machines, in CI and in the release job, so a
+# vulnerable linter or releaser is a supply-chain risk. Binary mode scans each
+# tool as `go tool` built it, with the toolchain go.mod pins, so the standard
+# library is the one that actually runs. It is kept apart from `vuln` so that
+# a tool finding never hides the code scan, and so that the release job, which
+# runs `just vuln`, gates only on what ships.
+
+# Scan every tools/ binary for known vulnerabilities
+[group('security')]
+[unix]
+vuln-tools:
+    rc=0; for d in tools/*/; do t=$(basename "$d"); echo ">> $t"; {{ govulncheck }} -mode binary "$(go tool -modfile "${d}go.mod" -n "$t")" || rc=1; done; exit "$rc"
+
+# Scan every tools/ binary for known vulnerabilities
+[group('security')]
+[windows]
+vuln-tools:
+    $rc = 0; foreach ($d in Get-ChildItem tools -Directory) { Write-Host ">> $($d.Name)"; $bin = go tool -modfile (Join-Path $d.FullName 'go.mod') -n $d.Name; if ($LASTEXITCODE) { $rc = 1; continue }; {{ govulncheck }} -mode binary $bin; if ($LASTEXITCODE) { $rc = 1 } }; exit $rc
+
 # Audit the GitHub Actions workflows with zizmor (through uvx, at the pinned version)
 [group('security')]
 zizmor:
@@ -308,9 +327,9 @@ zizmor:
 secrets:
     trufflehog --no-update filesystem . --results=verified,unknown --fail
 
-# Run the security checks: govulncheck, actionlint and zizmor
+# Run the security checks: govulncheck (code and tools), actionlint and zizmor
 [group('security')]
-audit: vuln actionlint zizmor
+audit: vuln vuln-tools actionlint zizmor
 
 # ---- release ----------------------------------------------------------------
 
@@ -353,7 +372,7 @@ check: tidy-check lint test
 
 # What the main CI jobs run
 [group('aggregate')]
-ci: tidy-check lint modernize-check test build vuln
+ci: tidy-check lint modernize-check test build vuln vuln-tools
 
 # Remove build artifacts
 [group('aggregate')]

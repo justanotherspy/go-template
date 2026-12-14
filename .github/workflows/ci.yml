@@ -149,7 +149,8 @@ jobs:
   vuln:
     name: Govulncheck
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # Builds every pinned dev tool to scan it.
+    timeout-minutes: 20
     permissions:
       contents: read
     steps:
@@ -161,13 +162,21 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
+          # Its own cache key (lint keys on the go.sum files alone): this job
+          # builds every tool, and jobs sharing a key keep whichever saved first.
           cache-dependency-path: |
             go.sum
-            tools/govulncheck/go.sum
+            tools/*/go.sum
+            tools/*/go.mod
       - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
         with:
           tool: just@1.59.0
-      - run: just vuln
+      - name: Scan the code
+        run: just vuln
+      # Runs even when the code scan fails, so both report.
+      - name: Scan the dev tools
+        if: ${{ !cancelled() }}
+        run: just vuln-tools
 
   release-dry-run:
     name: Release dry run

@@ -37,9 +37,10 @@ cosign is installed.
 
 ## Hardening in place
 
-- **Code**: CodeQL and Semgrep on every pull request, govulncheck in CI and
-  weekly, fuzzing nightly, and dependency review failing any pull request
-  that adds a vulnerable dependency.
+- **Code**: CodeQL and Semgrep on every pull request, govulncheck over the
+  code and every pinned dev tool in CI and weekly, fuzzing nightly, and
+  dependency review failing any pull request that adds a vulnerable
+  dependency.
 - **Secrets**: GitHub secret scanning with push protection, TruffleHog in CI,
   gitleaks and private-key checks in the pre-commit hooks, and Claude Code
   settings that deny reading `.env` files and keys.
