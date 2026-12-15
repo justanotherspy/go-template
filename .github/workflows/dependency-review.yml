@@ -1,0 +1,33 @@
+name: Dependency review
+
+# Fails a pull request that adds a dependency with a known vulnerability, and
+# shows each new dependency's OpenSSF Scorecard in the job summary. It reads
+# the dependency graph, which covers go.mod, the tools/ modules, the workflow
+# actions and the pinned Python requirements.
+on:
+  pull_request:
+    branches: [main]
+
+permissions: {}
+
+concurrency:
+  group: dependency-review-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  review:
+    name: Review
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          fail-on-severity: low
+          # Licenses are not gated: the tools/ modules pin dev tools (some
+          # GPL, such as golangci-lint) that are never shipped, and the action
+          # cannot tell them from the module's own dependencies. The SBOM
+          # attached to each release lists exactly what ships.
+          license-check: false
+          comment-summary-in-pr: never

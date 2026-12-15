@@ -5,7 +5,8 @@
 # reads it from the top-level VERSION file. Categories are driven by PR labels.
 name-template: "v$RESOLVED_VERSION"
 tag-template: "v$RESOLVED_VERSION"
-version-template: "$MAJOR.$MINOR.$PATCH"
+# Keep the pre-release suffix: GoReleaser finds the draft by its exact name.
+version-template: "$MAJOR.$MINOR.$PATCH$PRERELEASE"
 
 categories:
   - title: "Features"

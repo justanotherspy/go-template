@@ -4,7 +4,83 @@
     "local>justanotherspy/renovate"
   ],
   "pre-commit": {
-    "description": "Keep the hook revs in .pre-commit-config.yaml current; Renovate's pre-commit manager is opt-in.",
+    "description": "Keep the frozen hook revs in .pre-commit-config.yaml current; Renovate's pre-commit manager is opt-in.",
     "enabled": true
-  }
+  },
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "just is pinned in three places that must move together: the CI install step and both setup scripts.",
+      "managerFilePatterns": [
+        "/(^|/)\\.github/workflows/[^/]+\\.ya?ml$/",
+        "/(^|/)scripts/setup\\.sh$/",
+        "/(^|/)scripts/setup\\.ps1$/"
+      ],
+      "matchStrings": [
+        "tool:\\s*just@(?<currentValue>\\d+\\.\\d+\\.\\d+)",
+        "JUST_VERSION=(?<currentValue>\\d+\\.\\d+\\.\\d+)",
+        "\\$JustVersion = '(?<currentValue>\\d+\\.\\d+\\.\\d+)'"
+      ],
+      "datasourceTemplate": "github-releases",
+      "depNameTemplate": "casey/just"
+    },
+    {
+      "customType": "regex",
+      "description": "The TruffleHog action runs whatever scanner image its version input names (latest by default), so secret-scan.yml pins the image by tag and digest.",
+      "managerFilePatterns": [
+        "/(^|/)\\.github/workflows/secret-scan\\.ya?ml$/"
+      ],
+      "matchStrings": [
+        "version:\\s*(?<currentValue>\\d+\\.\\d+\\.\\d+)@(?<currentDigest>sha256:[a-f0-9]{64})"
+      ],
+      "datasourceTemplate": "docker",
+      "depNameTemplate": "ghcr.io/trufflesecurity/trufflehog",
+      "autoReplaceStringTemplate": "version: {{{newValue}}}@{{{newDigest}}}"
+    }
+  ],
+  "packageRules": [
+    {
+      "description": "A just bump also needs the new release's SHA-256 values in scripts/setup.sh and scripts/setup.ps1, which Renovate cannot fill in: never automerge it (the bootstrap CI job fails until the hashes are updated).",
+      "matchDepNames": [
+        "casey/just"
+      ],
+      "groupName": "just",
+      "automerge": false,
+      "prBodyNotes": [
+        "Before merging, copy the new SHA-256 values for every target from the release's `SHA256SUMS` into `scripts/setup.sh` and `scripts/setup.ps1`."
+      ]
+    },
+    {
+      "description": "Move the TruffleHog action and the scanner image it runs together.",
+      "matchDepNames": [
+        "trufflesecurity/trufflehog",
+        "ghcr.io/trufflesecurity/trufflehog"
+      ],
+      "groupName": "trufflehog"
+    },
+    {
+      "description": "semgrep segfaults on Python 3.15: keep the semgrep workflow's setup-python on 3.14 until it supports 3.15.",
+      "matchManagers": [
+        "github-actions"
+      ],
+      "matchDepTypes": [
+        "uses-with"
+      ],
+      "matchDepNames": [
+        "python"
+      ],
+      "matchFileNames": [
+        ".github/workflows/semgrep.yml"
+      ],
+      "allowedVersions": "<3.15"
+    },
+    {
+      "description": "Let a new Go module or tool release age three days before it is proposed, so a compromised release is likely to be caught and yanked first. Security fixes are not delayed.",
+      "matchDatasources": [
+        "go",
+        "golang-version"
+      ],
+      "minimumReleaseAge": "3 days"
+    }
+  ]
 }

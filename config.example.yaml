@@ -1,7 +1,11 @@
 # Example configuration for go-template.
 #
-# Copy this to ~/.go-template.yaml (the default location) or point at it with
-# --config /path/to/file.yaml.
+# Copy this to the default location, or point at any file with --config:
+#   Linux, WSL  $XDG_CONFIG_HOME/go-template/config.yaml (~/.config/go-template/config.yaml)
+#   macOS       ~/Library/Application Support/go-template/config.yaml
+#   Windows     %AppData%\go-template\config.yaml
+# An absolute $XDG_CONFIG_HOME wins on every OS. A missing default file is
+# fine; a missing --config file is an error.
 #
 # Configuration precedence (highest wins):
 #   1. command-line flags        (e.g. --log-level debug)
@@ -21,8 +25,8 @@ log:
   format: text
 
 # ---------------------------------------------------------------------------
-# Add your application's own settings below. Anything here is readable via
-# viper (e.g. viper.GetString("greeting")) and overridable with
-# GO_TEMPLATE_GREETING or --flags you bind in internal/cli.
+# Add your application's own settings below. Anything here is readable through
+# the command's viper instance (e.g. v.GetString("greeting")) and overridable
+# with GO_TEMPLATE_GREETING or --flags you bind in internal/cli.
 #
 # greeting: hello

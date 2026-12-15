@@ -3,9 +3,11 @@ name: Vuln scan
 # govulncheck already runs on every PR/push via ci.yml. This workflow runs it
 # on a schedule too, so a CVE newly disclosed against a dependency you already
 # have (or against the stdlib your pinned toolchain builds with) is caught
-# without waiting for the next commit. A failure here means a known
-# vulnerability is reachable from this code — bump the dependency or the
-# `toolchain` directive in go.mod and re-run `make vuln`.
+# without waiting for the next commit. `just vuln` scans the code and
+# `just vuln-tools` every tools/ binary. A failure means a known vulnerability
+# is reachable: bump the dependency (for a tool, `go -C tools/<name> get
+# <module>@<fixed>`, then `just tidy`) or the `toolchain` directive in go.mod,
+# and re-run the scan.
 
 on:
   schedule:
@@ -13,8 +15,7 @@ on:
     - cron: "0 6 * * 1"
   workflow_dispatch:
 
-permissions:
-  contents: read
+permissions: {}
 
 concurrency:
   group: vuln-${{ github.workflow }}-${{ github.ref }}
@@ -24,15 +25,29 @@ jobs:
   vuln:
     name: Govulncheck
     runs-on: ubuntu-latest
-    env:
-      # Let go.mod's `toolchain` directive pull the patched Go for the scan,
-      # so CI matches `make vuln` locally instead of a runner's base toolchain.
-      GOTOOLCHAIN: auto
+    # Builds every pinned dev tool to scan it.
+    timeout-minutes: 20
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
+          # The toolchain go.mod pins, so the standard library scanned is the
+          # one releases ship with.
           go-version-file: go.mod
-      - run: make vuln
+          cache-dependency-path: |
+            go.sum
+            tools/*/go.sum
+            tools/*/go.mod
+      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
+        with:
+          tool: just@1.59.0
+      - name: Scan the code
+        run: just vuln
+      # Runs even when the code scan fails, so both report.
+      - name: Scan the dev tools
+        if: ${{ !cancelled() }}
+        run: just vuln-tools

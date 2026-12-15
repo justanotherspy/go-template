@@ -32,19 +32,23 @@ on:
     branches: [main]
   workflow_dispatch:
 
-# Default to read-only; the cleanup job below escalates to contents: write +
+# No permissions by default; the cleanup job below takes contents: write and
 # pull-requests: write (it pushes a branch and opens the initialization PR).
-permissions:
-  contents: read
+permissions: {}
+
+concurrency:
+  group: template-cleanup
+  cancel-in-progress: false
 
 jobs:
   cleanup:
     if: github.repository != 'justanotherspy/go-template'
     name: Initialize from template
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
-      contents: write
-      pull-requests: write
+      contents: write # push the initialization branch
+      pull-requests: write # open the initialization pull request
     steps:
       # This one-shot job pushes the rewritten template back to the new repo on
       # a branch (see "Open initialization pull request"), so the checkout must
@@ -62,7 +66,8 @@ jobs:
           TEMPLATE_FULL: justanotherspy/go-template
         run: |
           set -euo pipefail
-          if grep -q "$TEMPLATE_FULL" go.mod; then
+          # An exact match: a new module path may contain the template's.
+          if grep -qxF "module github.com/$TEMPLATE_FULL" go.mod; then
             echo "needed=true" >> "$GITHUB_OUTPUT"
           else
             echo "needed=false" >> "$GITHUB_OUTPUT"
@@ -103,17 +108,19 @@ jobs:
             fi
           }
 
-          # 1. Replace the full module path (owner/repo) everywhere.
-          rewrite "$TEMPLATE_FULL" "$REPO_FULL"
+          # 1. Park the full module path (owner/repo) behind a placeholder, so
+          #    step 3 cannot rewrite a new name that itself contains the
+          #    template's name; step 5 fills it in. Image references must be
+          #    lower case, and the Homebrew tap is the new owner's.
+          rewrite "ghcr.io/$TEMPLATE_FULL" "ghcr.io/__TEMPLATE_IMAGE__"
+          rewrite "${TEMPLATE_FULL%/*}/tap/" "__TEMPLATE_TAP__/"
+          rewrite "$TEMPLATE_FULL" "__TEMPLATE_REPO__"
 
           if [ "$REPO_NAME" != "$TEMPLATE_NAME" ]; then
-            # 2. Rename the paths that carry the template name: the command
-            #    directory and the example config file.
+            # 2. Rename the one path that carries the template name: the
+            #    command directory.
             if [ -d "cmd/${TEMPLATE_NAME}" ]; then
               git mv "cmd/${TEMPLATE_NAME}" "cmd/${REPO_NAME}"
-            fi
-            if [ -f ".${TEMPLATE_NAME}.yaml.example" ]; then
-              git mv ".${TEMPLATE_NAME}.yaml.example" ".${REPO_NAME}.yaml.example"
             fi
 
             # 3. Replace remaining bare references to the template name.
@@ -136,7 +143,12 @@ jobs:
             sed -i "s#@justanotherspy#@${REPO_OWNER}#g" .github/CODEOWNERS
           fi
 
-          # 5. Strip the template-only doc blocks (README.md, CLAUDE.md), then
+          # 5. Fill in the placeholders from step 1.
+          rewrite "ghcr.io/__TEMPLATE_IMAGE__" "ghcr.io/${REPO_FULL,,}"
+          rewrite "__TEMPLATE_TAP__/" "${REPO_OWNER,,}/tap/"
+          rewrite "__TEMPLATE_REPO__" "$REPO_FULL"
+
+          # 6. Strip the template-only doc blocks (README.md, CLAUDE.md), then
           #    squeeze the blank lines the deletion leaves behind.
           marked="$(matching '<!-- TEMPLATE:START -->')"
           if [ -n "$marked" ]; then
@@ -148,7 +160,7 @@ jobs:
             done
           fi
 
-          # 6. Remove this one-shot workflow — only possible with a PAT that
+          # 7. Remove this one-shot workflow — only possible with a PAT that
           #    carries the `workflow` scope (see the header comment).
           if [ "$HAS_PAT" = "true" ]; then
             git rm -f .github/workflows/template-cleanup.yml

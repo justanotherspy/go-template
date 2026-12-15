@@ -9,10 +9,17 @@
 # Usage:
 #   curl -fsSL https://raw.githubusercontent.com/justanotherspy/go-template/main/install.sh | bash
 #
+# When cosign is on PATH it also verifies checksums.txt's keyless signature:
+# that the file was signed by this repository's release workflow, at that tag.
+#
 # Environment overrides (PREFIX is the binary name uppercased, e.g. GO_TEMPLATE):
-#   <PREFIX>_VERSION       release to install, e.g. v0.2.0 (default: latest release)
-#   <PREFIX>_INSTALL_DIR   target directory (default: /usr/local/bin, else ~/.local/bin)
-#   GITHUB_TOKEN/GH_TOKEN  used (if set) to authenticate GitHub API calls
+#   <PREFIX>_VERSION            release to install, e.g. v0.2.0 (default: latest release)
+#   <PREFIX>_INSTALL_DIR        target directory (default: /usr/local/bin, else ~/.local/bin)
+#   <PREFIX>_REQUIRE_SIGNATURE  set to 1 to fail when cosign is not installed
+#   GITHUB_TOKEN/GH_TOKEN       used (if set) to authenticate GitHub API calls
+#
+# Keep it bash 3.2 compatible (macOS): an empty array under set -u needs the
+# ${a[@]+"${a[@]}"} form.
 set -euo pipefail
 
 REPO="justanotherspy/go-template"
@@ -24,8 +31,10 @@ PREFIX="$(printf '%s' "$BINARY" | tr '[:lower:]' '[:upper:]' | tr -c 'A-Z0-9' '_
 PREFIX="${PREFIX%_}"
 _version_var="${PREFIX}_VERSION"
 _dir_var="${PREFIX}_INSTALL_DIR"
+_sig_var="${PREFIX}_REQUIRE_SIGNATURE"
 WANT_VERSION="${!_version_var:-}"
 WANT_DIR="${!_dir_var:-}"
+REQUIRE_SIGNATURE="${!_sig_var:-}"
 
 # Temp dir for downloads; cleaned up by the EXIT trap. Declared at file scope so
 # it stays in scope when the trap fires (after main returns) under `set -u`.
@@ -52,11 +61,11 @@ fetch_stdout() {
   local token="${GITHUB_TOKEN:-${GH_TOKEN:-}}"
   if [ -n "$token" ]; then auth=(-H "Authorization: Bearer $token"); fi
   if need_cmd curl; then
-    curl -fsSL --connect-timeout 10 --max-time 60 --retry 3 "${auth[@]}" "$url"
+    curl -fsSL --connect-timeout 10 --max-time 60 --retry 3 ${auth[@]+"${auth[@]}"} "$url"
   elif need_cmd wget; then
     local hdr=()
     if [ -n "$token" ]; then hdr=(--header="Authorization: Bearer $token"); fi
-    wget -q --timeout=60 "${hdr[@]}" -O - "$url"
+    wget -q --timeout=60 ${hdr[@]+"${hdr[@]}"} -O - "$url"
   else
     die "need curl or wget to download"
   fi
@@ -111,6 +120,26 @@ pick_install_dir() {
   echo "$HOME/.local/bin"
 }
 
+# Verify checksums.txt's keyless cosign signature, which ties it (and so every
+# archive it lists) to this repository's release workflow at this tag. Skipped
+# with a note when cosign is missing, unless <PREFIX>_REQUIRE_SIGNATURE=1.
+verify_signature() { # tag base-url
+  if ! need_cmd cosign; then
+    [ "$REQUIRE_SIGNATURE" != 1 ] || die "cosign is required to verify the signature (${PREFIX}_REQUIRE_SIGNATURE=1)"
+    log "cosign not found: skipping signature verification (checksums were still verified)"
+    return 0
+  fi
+  fetch "$2/checksums.txt.sigstore.json" "$tmpd/checksums.txt.sigstore.json" \
+    || die "could not download checksums.txt.sigstore.json"
+  cosign verify-blob \
+    --bundle "$tmpd/checksums.txt.sigstore.json" \
+    --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+    --certificate-identity "https://github.com/${REPO}/.github/workflows/release.yml@refs/tags/$1" \
+    "$tmpd/checksums.txt" >/dev/null 2>&1 \
+    || die "signature verification of checksums.txt failed"
+  log "signature verified (signed by ${REPO}'s release workflow at $1)"
+}
+
 main() {
   local tag version os arch ext binname archive base
   tag="$(resolve_tag)"
@@ -138,6 +167,7 @@ main() {
   got="$(sha256_of "$tmpd/$archive")" || die "no sha256 tool (sha256sum/shasum) available to verify download"
   [ "$got" = "$expected" ] || die "checksum mismatch for $archive (expected $expected, got $got)"
   log "checksum verified"
+  verify_signature "$tag" "$base"
 
   # Extract the archive (binary plus bundled man page / completions).
   case "$ext" in

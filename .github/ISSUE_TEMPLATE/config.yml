@@ -2,4 +2,7 @@ blank_issues_enabled: false
 contact_links:
   - name: Security vulnerability
     url: https://github.com/justanotherspy/go-template/security/advisories/new
-    about: Report security issues privately, not as a public issue.
+    about: Report security issues privately, never as a public issue.
+  - name: Dev station setup help
+    url: https://github.com/justanotherspy/go-template/blob/main/docs/dev-setup.md
+    about: Setting up macOS, Linux, Windows or WSL for development.

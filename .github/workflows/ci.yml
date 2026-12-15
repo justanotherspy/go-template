@@ -1,21 +1,33 @@
 name: CI
 
+# The checks every change must pass. Each job runs justfile recipes, so a
+# green `just ci` locally predicts a green run here. Branch protection needs
+# only the final "CI result" job, which fails if any job above it failed.
 on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
-permissions:
-  contents: read
+permissions: {}
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    # Steps are bash on every runner (Git Bash on Windows). just still runs the
+    # recipe bodies in Windows PowerShell there, as on a Windows dev station.
+    shell: bash
 
 jobs:
   lint:
     name: Lint
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -23,39 +35,99 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-          cache: false
-      - uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
+          cache-dependency-path: |
+            go.sum
+            tools/*/go.sum
+      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
         with:
-          version: v2.15.0
+          tool: just@1.59.0
+      - name: go.mod and go.sum are tidy (module and tools)
+        run: just tidy-check
+      - name: golangci-lint (pinned in tools/golangci-lint)
+        run: just lint
+      - name: Code is modernized (go fix)
+        run: just modernize-check
 
   test:
-    name: Test (Go ${{ matrix.go }})
-    runs-on: ubuntu-latest
-    # pull-requests: write lets the coverage step post/update a PR comment.
-    # The token is read-only on fork PRs, so that step is guarded to same-repo
-    # PRs below; coverage still lands in the job summary either way.
+    name: Test (${{ matrix.os }}, ${{ matrix.go }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
     permissions:
       contents: read
-      pull-requests: write
     strategy:
       fail-fast: false
       matrix:
-        go: ["1.26.x"]
+        # "toolchain" is the Go release go.mod's toolchain line pins (what
+        # releases are built with); "minimum" is the newest patch of the
+        # minor release go.mod's go line promises to support.
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        go: [toolchain]
+        include:
+          - os: ubuntu-latest
+            go: minimum
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Resolve the Go version
+        id: go
+        env:
+          WANT: ${{ matrix.go }}
+        run: |
+          minimum=$(sed -n 's/^go \([0-9]*\.[0-9]*\).*/\1/p' go.mod)
+          toolchain=$(sed -n 's/^toolchain go//p' go.mod)
+          if [ "$WANT" = minimum ]; then version="$minimum.x"; else version="${toolchain:-$minimum.x}"; fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: ${{ matrix.go }}
-      - run: make test
-      - name: Coverage report (job summary)
-        run: make cover-report | tee coverage-report.md >> "$GITHUB_STEP_SUMMARY"
-      - name: Comment coverage on PR
-        # Skip on fork PRs (read-only token) and on pushes to main.
-        if: >-
-          github.event_name == 'pull_request' &&
-          github.event.pull_request.head.repo.full_name == github.repository
+          go-version: ${{ steps.go.outputs.version }}
+      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
+        with:
+          tool: just@1.59.0
+      - name: Doctor (scripts/setup.sh --check, or setup.ps1 -Check on Windows)
+        run: just doctor
+      - name: Test (race detector, coverage)
+        run: just test
+      - name: Run a pinned tool and the coverage report through PowerShell
+        # `just test` exits 0 even when PowerShell mangles its flags, so run
+        # recipes that fail loudly: a go tool -modfile tool and `cover`, which
+        # needs the coverage.out that `just test` must have written.
+        if: runner.os == 'Windows'
+        run: just actionlint cover
+      - name: Coverage report
+        if: matrix.os == 'ubuntu-latest' && matrix.go == 'toolchain'
+        run: |
+          {
+            printf '### Code coverage: %s\n\n' "$(go tool cover -func coverage.out | awk '/^total:/ {print $3}')"
+            printf '<details><summary>Per-function coverage</summary>\n\n```\n'
+            go tool cover -func coverage.out
+            printf '```\n\n</details>\n'
+          } | tee coverage-report.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Keep the coverage report for the PR comment
+        if: matrix.os == 'ubuntu-latest' && matrix.go == 'toolchain' && github.event_name == 'pull_request'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-report
+          path: coverage-report.md
+          retention-days: 7
+
+  coverage-comment:
+    name: Coverage comment
+    # Only same-repository PRs: a fork PR's token cannot write comments. The
+    # write permission lives in this small job, never next to the build.
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: write # create or update the sticky coverage comment
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: coverage-report
+      - name: Post or update the sticky coverage comment
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
           script: |
@@ -64,66 +136,86 @@ jobs:
             const body = `${marker}\n${fs.readFileSync('coverage-report.md', 'utf8')}`;
             const { owner, repo } = context.repo;
             const issue_number = context.issue.number;
-            // Reuse the existing sticky comment (found by its hidden marker) so
-            // each push updates one comment instead of stacking new ones.
             const comments = await github.paginate(github.rest.issues.listComments, {
               owner, repo, issue_number, per_page: 100,
             });
-            const existing = comments.find((c) => c.body && c.body.includes(marker));
+            const existing = comments.find((c) => c.user?.type === 'Bot' && c.body?.includes(marker));
             if (existing) {
               await github.rest.issues.updateComment({ owner, repo, comment_id: existing.id, body });
-              core.info(`Updated coverage comment on PR #${issue_number}`);
             } else {
               await github.rest.issues.createComment({ owner, repo, issue_number, body });
-              core.info(`Created coverage comment on PR #${issue_number}`);
             }
-
-  build:
-    name: Build
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
-      - run: make build
 
   vuln:
     name: Govulncheck
     runs-on: ubuntu-latest
-    env:
-      # Let go.mod's `toolchain` directive pull the patched Go for the scan,
-      # so CI matches `make vuln` locally instead of a runner's base toolchain.
-      GOTOOLCHAIN: auto
+    # Builds every pinned dev tool to scan it.
+    timeout-minutes: 20
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # The toolchain go.mod pins, so the standard library scanned is the one
+      # releases ship with.
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-      - run: make vuln
+          # Its own cache key (lint keys on the go.sum files alone): this job
+          # builds every tool, and jobs sharing a key keep whichever saved first.
+          cache-dependency-path: |
+            go.sum
+            tools/*/go.sum
+            tools/*/go.mod
+      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
+        with:
+          tool: just@1.59.0
+      - name: Scan the code
+        run: just vuln
+      # Runs even when the code scan fails, so both report.
+      - name: Scan the dev tools
+        if: ${{ !cancelled() }}
+        run: just vuln-tools
 
-  tidy:
-    name: Tidy check
+  release-dry-run:
+    name: Release dry run
     runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-      - name: Verify go.mod/go.sum are tidy
+          cache-dependency-path: |
+            go.sum
+            tools/goreleaser/go.sum
+      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
+        with:
+          tool: just@1.59.0
+      - name: Validate .goreleaser.yaml
+        run: just release-check
+      - name: Build every release archive (nothing is signed or published)
+        run: just snapshot
+      # Found rather than named: workflows never spell the project's name, so
+      # a repository generated from the template needs no workflow edits.
+      - name: Smoke-test the linux/amd64 binary
         run: |
-          go mod tidy
-          git diff --exit-code -- go.mod go.sum
+          bin="$(find dist -type f -path '*_linux_amd64_v1/*' | head -n 1)"
+          test -n "$bin"
+          "$bin" version
 
-  modernize:
-    name: Modernize check
+  scripts:
+    name: Workflows and scripts
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -131,24 +223,61 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-      - name: Verify code uses modern Go (go fix)
-        # `go fix -diff` applies the go1.26 modernizers in report-only mode and
-        # exits non-zero if any fix would change a file. Run `make modernize`
-        # locally to apply them.
-        run: make modernize-check
+          cache-dependency-path: |
+            go.sum
+            tools/actionlint/go.sum
+      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
+        with:
+          tool: just@1.59.0
+      - name: Install shellcheck
+        run: command -v shellcheck >/dev/null || { sudo apt-get update -q && sudo apt-get install -y -q shellcheck; }
+      - name: actionlint (with shellcheck on run blocks)
+        run: just actionlint
+      - name: shellcheck the scripts
+        run: just lint-shell
+      - name: PSScriptAnalyzer the PowerShell scripts
+        run: just lint-powershell
 
-  actionlint:
-    name: Actionlint
+  bootstrap:
+    # Ubuntu 24.04 is what WSL installs by default: start from a bare image and
+    # prove scripts/setup.sh takes it to a working dev station, with the old
+    # distribution Go bootstrapping the toolchain go.mod pins.
+    name: Bootstrap (Ubuntu 24.04 / WSL)
     runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    container:
+      image: ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391
     steps:
+      - name: Install git (checkout needs it to clone)
+        run: apt-get update -q && apt-get install -y -q --no-install-recommends git ca-certificates
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
-      - name: Lint workflows (actionlint + shellcheck)
-        # Runs the same pinned actionlint as local development (`make
-        # actionlint`); shellcheck is preinstalled on ubuntu-latest runners.
-        # No write permissions needed (unlike check-annotation reporters).
-        run: make actionlint
+      - name: Trust the checkout
+        # The runner creates the workspace as its own user and the container
+        # runs as root, so git (which go build calls to stamp the version)
+        # refuses the repository. On WSL the checkout is the user's own.
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - name: Run scripts/setup.sh
+        run: ./scripts/setup.sh --yes --no-tools
+      - name: Doctor, test, build
+        run: just doctor test-short build
+
+  ci-result:
+    name: CI result
+    if: always()
+    needs: [lint, test, vuln, release-dry-run, scripts, bootstrap]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Every required job passed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "results: $RESULTS"
+          for r in $RESULTS; do
+            if [ "$r" != success ]; then echo "::error::a required job ended with: $r"; exit 1; fi
+          done

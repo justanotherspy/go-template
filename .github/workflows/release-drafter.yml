@@ -1,31 +1,77 @@
 name: Release Drafter
 
+# Keeps a draft release named v<VERSION> up to date with the PRs merged since
+# the last release, and labels pull requests so they land in the right
+# section. The release workflow uploads its assets into this draft when the
+# matching tag is pushed (see docs/releasing.md).
 on:
   push:
     branches: [main]
+  pull_request:
+    types: [opened, reopened, synchronize, edited]
   workflow_dispatch:
 
-permissions:
-  contents: read
+permissions: {}
+
+concurrency:
+  group: release-drafter-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   draft:
     name: Draft release
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     permissions:
-      contents: write
-      pull-requests: read
+      contents: write # create and edit the draft release
+      pull-requests: read # read merged PRs and their labels for the notes
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Read version from VERSION file
+      - name: Read VERSION and check it has not been released
         id: version
-        run: echo "version=$(cat VERSION)" >> "$GITHUB_OUTPUT"
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version=$(tr -d '[:space:]' < VERSION)
+          if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::VERSION ($version) is not a semantic version"; exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          # Once v<VERSION> is tagged its release is published and frozen, so
+          # drafting it again would only make a second, unpublishable draft.
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v$version" >/dev/null 2>&1; then
+            echo "::warning::v$version is already tagged; bump VERSION to start drafting the next release"
+            echo "released=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "released=false" >> "$GITHUB_OUTPUT"
+          fi
       - name: Draft the next release
+        if: steps.version.outputs.released == 'false'
         uses: release-drafter/release-drafter@d1a19e60e81a7e650d00a7de9277f87e439117ea # v7.11.0
         with:
           config-name: release-drafter.yml
           version: ${{ steps.version.outputs.version }}
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_TOKEN: ${{ github.token }}
+
+  autolabel:
+    name: Label pull request
+    # A fork's pull_request token is read-only, so only same-repository PRs
+    # (yours and Renovate's) are labelled; pull_request_target is avoided on
+    # purpose.
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: write # add labels
+    steps:
+      - uses: release-drafter/release-drafter/autolabeler@d1a19e60e81a7e650d00a7de9277f87e439117ea # v7.11.0
+        with:
+          config-name: release-drafter.yml

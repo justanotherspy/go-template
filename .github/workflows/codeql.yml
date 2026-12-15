@@ -1,5 +1,7 @@
 name: CodeQL
 
+# Static analysis of the Go code and of the workflows themselves. Findings
+# land in the Security tab.
 on:
   push:
     branches: [main]
@@ -8,35 +10,49 @@ on:
   schedule:
     - cron: "27 3 * * 1"
 
-permissions:
-  contents: read
+permissions: {}
+
+concurrency:
+  group: codeql-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   analyze:
     name: Analyze (${{ matrix.language }})
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     permissions:
-      contents: read
-      security-events: write
-      actions: read
+      contents: read # check out the code
+      security-events: write # upload the analysis to code scanning
+      actions: read # read workflow run metadata for the results
     strategy:
       fail-fast: false
       matrix:
-        language: [go]
+        include:
+          # Go is compiled: build it explicitly rather than let autobuild guess
+          # (it would try a Makefile or build script first).
+          - language: go
+            build-mode: manual
+          - language: actions
+            build-mode: none
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      - if: matrix.language == 'go'
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
       - name: Initialize CodeQL
-        uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
         with:
           languages: ${{ matrix.language }}
-          build-mode: autobuild
+          build-mode: ${{ matrix.build-mode }}
           queries: security-and-quality
+      - if: matrix.build-mode == 'manual'
+        name: Build
+        run: go build ./...
       - name: Perform CodeQL Analysis
-        uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
         with:
           category: "/language:${{ matrix.language }}"

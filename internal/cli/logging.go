@@ -35,21 +35,21 @@ func loggerFrom(ctx context.Context) *slog.Logger {
 	return slog.Default()
 }
 
-// setupLogging builds a *slog.Logger from the resolved configuration. Values
-// come from viper, so they honor the precedence wired up in initConfig:
-// flags > GO_TEMPLATE_ env vars > config file > defaults. The --verbose shortcut
-// forces debug level regardless of --log-level. Logs are written to w (stderr),
-// keeping stdout clean for the command's actual output.
-func setupLogging(w io.Writer) *slog.Logger {
-	level := parseLevel(viper.GetString("log.level"))
-	if viper.GetBool("verbose") {
+// newLogger builds a *slog.Logger from the resolved configuration in v, which
+// honors the precedence set up in loadConfig: flags > GO_TEMPLATE_* env vars
+// > config file > defaults. The verbose shortcut forces debug level whatever
+// log.level says. Logs go to w (stderr), keeping stdout for the command's
+// actual output.
+func newLogger(w io.Writer, v *viper.Viper) *slog.Logger {
+	level := parseLevel(v.GetString("log.level"))
+	if v.GetBool("verbose") {
 		level = slog.LevelDebug
 	}
 
 	opts := &slog.HandlerOptions{Level: level}
 
 	var h slog.Handler
-	if strings.EqualFold(viper.GetString("log.format"), "json") {
+	if strings.EqualFold(v.GetString("log.format"), "json") {
 		h = slog.NewJSONHandler(w, opts)
 	} else {
 		h = slog.NewTextHandler(w, opts)

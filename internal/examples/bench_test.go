@@ -13,15 +13,15 @@ var keySink string
 //
 // Run it (and capture profiles) with:
 //
-//	make bench BENCH=BenchmarkNormalizeKey
-//	make profile BENCH=BenchmarkNormalizeKey PROFPKG=./internal/examples
-//	make pprof-cpu        # opens the flame graph in the pprof web UI
+//	just bench BenchmarkNormalizeKey ./internal/examples
+//	just profile BenchmarkNormalizeKey ./internal/examples
+//	go tool pprof -http=: cpu.prof   # opens the flame graph in the pprof web UI
 //
 // Compare two revisions with benchstat:
 //
-//	git stash && make bench-save BENCHFILE=bench-old.txt && git stash pop
-//	make bench-save BENCHFILE=bench-new.txt
-//	make benchstat
+//	git stash && just bench-save bench-old.txt && git stash pop
+//	just bench-save bench-new.txt
+//	just benchstat
 func BenchmarkNormalizeKey(b *testing.B) {
 	const input = "Some Config Key: with-mixed/Characters_123!!"
 	b.ReportAllocs()

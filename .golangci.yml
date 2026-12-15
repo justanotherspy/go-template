@@ -1,43 +1,147 @@
 # golangci-lint v2 configuration.
-# Docs: https://golangci-lint.run/usage/configuration/
+# Docs: https://golangci-lint.run/docs/configuration/
+#
+# The version is pinned in tools/golangci-lint/go.mod (run it with `just lint`).
+# The set below leans towards correctness and security over style: every
+# linter here finds bugs, unsafe patterns or misleading code, and each one is
+# quiet on clean code so a new finding is worth reading.
 version: "2"
 
 run:
   timeout: 5m
   tests: true
+  # Fail rather than silently rewrite go.mod: dependencies change in reviewed
+  # commits only.
+  modules-download-mode: readonly
 
 linters:
-  # Start from the curated "standard" set (errcheck, govet, ineffassign,
-  # staticcheck, unused) and layer on extra linters.
+  # The curated "standard" set: errcheck, govet, ineffassign, staticcheck,
+  # unused.
   default: standard
   enable:
-    - bodyclose
-    - errorlint
-    - gocritic
+    # --- security ---
+    - bidichk # Trojan Source: bidirectional unicode control characters
     - gosec
+    - gomoddirectives # no replace/exclude directives slipping into go.mod
+    - depguard # banned imports (see settings)
+    - noctx # outbound HTTP/SQL/exec calls that cannot be cancelled
+    - nosprintfhostport
+    # --- correctness ---
+    - asasalint
+    - asciicheck
+    - bodyclose
+    - copyloopvar
+    - durationcheck
+    - errchkjson
+    - errname
+    - errorlint
+    - exhaustive
+    - fatcontext
+    - forcetypeassert
+    - gocheckcompilerdirectives
+    - gochecksumtype
+    - loggercheck
+    - makezero
+    - musttag
+    - nilerr
+    - nilnesserr
+    - reassign
+    - recvcheck
+    - rowserrcheck
+    - sloglint
+    - sqlclosecheck
+    - unparam
+    - wastedassign
+    # --- tests ---
+    - thelper
+    - tparallel
+    - usetesting
+    # --- clarity ---
+    - gocritic
+    - intrange
+    - mirror
     - misspell
     - nolintlint
+    - perfsprint
+    - predeclared
     - revive
     - unconvert
+    - usestdlibvars
     - whitespace
   settings:
+    depguard:
+      rules:
+        main:
+          deny:
+            - pkg: github.com/pkg/errors
+              desc: use the standard library errors package (errors.Join, fmt.Errorf with %w)
+            - pkg: io/ioutil
+              desc: deprecated since Go 1.16; use io and os
+            - pkg: golang.org/x/exp/slices
+              desc: use the standard library slices package
+            - pkg: golang.org/x/exp/maps
+              desc: use the standard library maps package
+    exhaustive:
+      # A `default:` branch is an explicit decision to handle the rest.
+      default-signifies-exhaustive: true
     gocritic:
       enabled-tags:
         - diagnostic
         - performance
         - style
+    gomoddirectives:
+      # A local replace directive builds on your machine and nowhere else.
+      replace-local: false
+      exclude-forbidden: true
+      retract-allow-no-explanation: false
+    govet:
+      enable-all: true
+      disable:
+        - fieldalignment # memory layout micro-optimisation, noisy on CLIs
+        - shadow # `err` shadowing is idiomatic Go
     misspell:
       locale: US
     nolintlint:
       require-explanation: true
       require-specific: true
     revive:
+      # Listing rules replaces revive's defaults, so the defaults are spelled
+      # out here, followed by the extras.
       rules:
+        - name: blank-imports
+        - name: context-as-argument
+        - name: context-keys-type
+        - name: dot-imports
+        - name: empty-block
+        - name: error-naming
+        - name: error-return
+        - name: error-strings
+        - name: errorf
         - name: exported
+        - name: increment-decrement
+        - name: indent-error-flow
+        - name: package-comments
+        - name: range
+        - name: receiver-naming
+        - name: redefines-builtin-id
+        - name: superfluous-else
+        - name: time-naming
+        - name: unexported-return
+        - name: unreachable-code
+        - name: unused-parameter
+        - name: var-declaration
+        - name: var-naming
+        # Extras.
+        - name: deep-exit # os.Exit / log.Fatal only in main and tests
+        - name: early-return
+        - name: unnecessary-stmt
+        - name: use-any
+    sloglint:
+      # Key-value pairs only, never mixed with slog.Attr values.
+      no-mixed-args: true
   exclusions:
     generated: lax
     presets:
-      - comments
       - common-false-positives
       - legacy
       - std-error-handling
@@ -45,7 +149,16 @@ linters:
       - path: _test\.go
         linters:
           - bodyclose
+          - forcetypeassert
           - gosec
+          - noctx
+      # cmd/gen-docs is a dev-only generator that writes docs into the
+      # checkout; its file modes and log.Fatal are deliberate.
+      - path: ^cmd/gen-docs/
+        linters:
+          - gosec
+          - revive
+        text: "G301|G306|deep-exit"
 
 formatters:
   enable:

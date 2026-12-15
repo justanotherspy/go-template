@@ -1,9 +1,9 @@
 name: Fuzz
 
-# Seed corpora already run as ordinary unit tests in CI (`make test`). This
+# Seed corpora already run as ordinary unit tests in CI (`just test`). This
 # workflow does active, mutation-based fuzzing on a schedule to find inputs the
 # seeds don't cover. It discovers every Fuzz* target in the module via
-# `make fuzz-all`, so new targets are picked up automatically.
+# `just fuzz-all`, so new targets are picked up automatically.
 
 on:
   schedule:
@@ -16,8 +16,7 @@ on:
         required: false
         default: "5m"
 
-permissions:
-  contents: read
+permissions: {}
 
 concurrency:
   group: fuzz-${{ github.workflow }}-${{ github.ref }}
@@ -27,6 +26,9 @@ jobs:
   fuzz:
     name: Nightly fuzz
     runs-on: ubuntu-latest
+    timeout-minutes: 120
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -34,10 +36,13 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
+      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
+        with:
+          tool: just@1.59.0
       - name: Fuzz every target
         env:
-          FUZZTIME_CI: ${{ github.event.inputs.fuzztime || '5m' }}
-        run: make fuzz-all
+          FUZZTIME: ${{ github.event.inputs.fuzztime || '5m' }}
+        run: just fuzz-all "$FUZZTIME"
       - name: Surface crasher
         if: failure()
         run: |

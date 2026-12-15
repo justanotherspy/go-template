@@ -4,7 +4,7 @@
       "type": "http",
       "url": "https://api.githubcopilot.com/mcp/",
       "headers": {
-        "Authorization": "Bearer ${GITHUB_TOKEN}"
+        "Authorization": "Bearer ${GITHUB_MCP_TOKEN}"
       }
     },
     "linear": {
@@ -29,24 +29,22 @@
       }
     },
     "semgrep": {
-      "command": "uvx",
-      "args": ["semgrep-mcp"],
+      "command": "semgrep",
+      "args": [
+        "mcp"
+      ],
       "env": {
         "SEMGREP_APP_TOKEN": "${SEMGREP_APP_TOKEN:-}"
       }
     },
     "fly": {
       "command": "fly",
-      "args": ["mcp", "server"],
+      "args": [
+        "mcp",
+        "server"
+      ],
       "env": {
         "FLY_API_TOKEN": "${FLY_API_TOKEN:-}"
-      }
-    },
-    "shuck": {
-      "command": "shuck",
-      "args": ["mcp"],
-      "env": {
-        "GITHUB_TOKEN": "${GITHUB_TOKEN}"
       }
     }
   }

@@ -8,12 +8,13 @@ package cli_test
 // rogpeppe/go-internal/testscript, the same harness the Go toolchain uses for
 // its own CLI tests. Each case is a `.txtar` script under testdata/script/.
 //
-// testscript.RunMain re-execs THIS test binary for every `go-template` command
+// testscript.Main re-execs THIS test binary for every `go-template` command
 // in a script, dispatching to the function registered below — so there is no
 // separate build step and coverage still attributes to the cli package.
 
 import (
 	"context"
+	"os"
 	"testing"
 
 	"github.com/rogpeppe/go-internal/testscript"
@@ -26,13 +27,11 @@ import (
 func TestMain(m *testing.M) {
 	testscript.Main(m, map[string]func(){
 		"go-template": func() {
-			// cli.Execute calls os.Exit itself (non-zero on error); on success
-			// it returns and testscript records a clean exit.
-			cli.Execute(context.Background(), cli.BuildInfo{
+			os.Exit(cli.Execute(context.Background(), cli.BuildInfo{
 				Version: "e2e",
 				Commit:  "testcommit",
 				Date:    "2026-01-01",
-			})
+			}))
 		},
 	})
 }

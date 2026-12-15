@@ -2,6 +2,7 @@
 .git
 .github
 .claude
+.devcontainer
 
 # Build / test artifacts
 bin/
@@ -16,7 +17,7 @@ coverage.*
 *.test
 bench-*.txt
 
-# Docs & meta (not needed to compile the binary)
+# Docs, dev tooling and meta (not needed to compile the binary)
 *.md
 LICENSE
 SECURITY.md
@@ -30,6 +31,13 @@ install.sh
 .gitattributes
 .gitignore
 .pre-commit-config.yaml
-.go-template.yaml.example
+config.example.yaml
+.mcp.json
+justfile
+renovate.json
+VERSION
+docs/
+scripts/
+tools/
 Dockerfile
 .dockerignore
