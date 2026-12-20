@@ -51,8 +51,8 @@ $ProgressPreference = 'SilentlyContinue'
 $JustVersion = '1.60.0'
 $JustMinVersion = '1.56.0'
 $JustSha256 = @{
-    'x86_64-pc-windows-msvc'  = '9c5463e2d0974e31bee71346aa5cbf19167de1585a4abc1bae7b3b04604ea9c0'
-    'aarch64-pc-windows-msvc' = 'a72808bc8f8028c25aaae87cf26405d2bd85d2769a779380b344c69607216971'
+    'x86_64-pc-windows-msvc'  = 'a23fd42ff359286f4e5144c95d577c5dcda5f8ad4087c0c57ed03178c71adec0'
+    'aarch64-pc-windows-msvc' = '8f7fa830382e21a57e8ab72f62cbb2b624d84e990740c553560b3b0562347027'
 }
 
 $IsWindowsHost = ($PSVersionTable.PSVersion.Major -lt 6) -or $IsWindows
