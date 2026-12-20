@@ -48,7 +48,7 @@ $ProgressPreference = 'SilentlyContinue'
 
 # just: bump the version and both hashes together, copying the hashes from the
 # release's SHA256SUMS (https://github.com/casey/just/releases).
-$JustVersion = '1.59.0'
+$JustVersion = '1.60.0'
 $JustMinVersion = '1.56.0'
 $JustSha256 = @{
     'x86_64-pc-windows-msvc'  = '9c5463e2d0974e31bee71346aa5cbf19167de1585a4abc1bae7b3b04604ea9c0'

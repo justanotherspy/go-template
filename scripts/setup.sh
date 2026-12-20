@@ -19,7 +19,7 @@ set -euo pipefail
 
 # just: bump the version and all four hashes together, copying the hashes from
 # the release's SHA256SUMS (https://github.com/casey/just/releases).
-JUST_VERSION=1.59.0
+JUST_VERSION=1.60.0
 JUST_MIN_VERSION=1.56.0
 JUST_SHA256_x86_64_unknown_linux_musl=409044617b6f06517c1035e55ca38c8c856ff8b650e41bc2aa1ef82d5903a23e
 JUST_SHA256_aarch64_unknown_linux_musl=23871b1702bfd550fb5f901778fd4290ecf2ee034a45a889fbe96d89b188086d
